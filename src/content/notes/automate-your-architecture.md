@@ -128,6 +128,24 @@ The generated code goes into the `api/` module, and the dependency rules keep da
 api (generated services) → state (stores) → components
 ```
 
+The same goes for your design system. When an agent needs a button, it will often grab the underlying library directly (say, Angular Material) instead of your design system component, bypassing its styling, theming, and accessibility. ESLint's built-in `no-restricted-imports` makes that an error everywhere except the design system itself:
+
+```javascript
+// eslint.config.js
+{
+  files: ["src/app/**/*.ts"],
+  ignores: ["src/app/shared/ui/**"],
+  rules: {
+    "no-restricted-imports": ["error", {
+      patterns: [{
+        group: ["@angular/material/*"],
+        message: "Use the design system components from shared/ui instead.",
+      }],
+    }],
+  },
+}
+```
+
 Strict TypeScript, a formatter, and tests the agent runs itself all follow the same logic: the less the agent decides freely, the fewer ways it can go wrong.
 
 ## Close the Loop
