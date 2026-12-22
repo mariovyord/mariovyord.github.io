@@ -3,6 +3,7 @@ import BaseHead from "../components/BaseHead.astro";
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";
 import PostCard from "../components/PostCard.astro";
+import KnowledgeConstellation from "../components/KnowledgeConstellation.astro";
 import { SITE_TITLE, SITE_DESCRIPTION } from "../consts";
 import { getCollection } from "astro:content";
 
@@ -91,6 +92,7 @@ const posts = (await getCollection("notes")).sort(
           }
         </ul>
       </section>
+      <KnowledgeConstellation posts={posts} />
       <Footer />
       <style>
         .spotlight {

@@ -1,0 +1,283 @@
+---
+import type { CollectionEntry } from "astro:content";
+import NoteStatus from "./NoteStatus.astro";
+
+interface Props {
+  posts: CollectionEntry<"notes">[];
+}
+
+const { posts } = Astro.props;
+// Stable ordering keeps the map familiar between builds.
+const notes = [...posts].sort((a, b) =>
+  (a.data.tags[0] ?? "").localeCompare(b.data.tags[0] ?? "") || a.slug.localeCompare(b.slug)
+);
+const tags = [...new Set(notes.flatMap((note) => note.data.tags))].sort();
+const edges = notes.flatMap((note, source) =>
+  notes.slice(source + 1).flatMap((other, offset) => {
+    const shared = note.data.tags.filter((tag) => other.data.tags.includes(tag));
+    return shared.length ? [{ source, target: source + offset + 1, tags: shared }] : [];
+  })
+);
+function layout(columns: number) {
+  const height = Math.ceil(notes.length / columns) * 132 + 40;
+  return {
+    height,
+    points: notes.map((_, index) => ({
+      x: ((index % columns + 0.5) / columns) * 100 + (Math.floor(index / columns) % 2 ? 3 : -3),
+      y: ((Math.floor(index / columns) * 132 + 55 + (index % columns % 2) * 24) / height) * 100,
+    })),
+  };
+}
+const wide = layout(3);
+const narrow = layout(2);
+---
+
+{notes.length > 0 && (
+  <section class="constellation" data-constellation aria-label="Knowledge constellation">
+    <header class="constellation-header">
+      <p class="eyebrow">A map of the garden</p>
+      <h2>Knowledge constellation</h2>
+      <p>Every star is a note. Every line is a shared idea.</p>
+    </header>
+
+    <div class="map-shell">
+      <div class="topics" aria-label="Highlight notes by topic" role="group" hidden>
+        <button type="button" data-topic="" aria-pressed="true">All topics</button>
+        {tags.map((tag) => (
+          <button type="button" data-topic={tag} aria-pressed="false">#{tag}</button>
+        ))}
+      </div>
+      <p class="map-hint">Hover or focus to explore. Follow a star to read.</p>
+      <p class="sr-only" data-announcement role="status" aria-atomic="true"></p>
+
+      <div class="sky" style={`--wide-height: ${wide.height}px; --narrow-height: ${narrow.height}px;`}>
+        {[wide, narrow].map((map, index) => (
+          <svg class:list={["connections", index === 0 ? "wide" : "narrow"]}
+            viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            {edges.map((edge) => (
+              <line
+                x1={map.points[edge.source].x} y1={map.points[edge.source].y}
+                x2={map.points[edge.target].x} y2={map.points[edge.target].y}
+                vector-effect="non-scaling-stroke"
+                data-source={edge.source} data-target={edge.target}
+                data-tags={JSON.stringify(edge.tags)}
+              />
+            ))}
+          </svg>
+        ))}
+        {notes.map((note, index) => (
+          <a class="star-link" href={`/notes/${note.slug}/`}
+            data-node={index} data-tags={JSON.stringify(note.data.tags)}
+            aria-label={`${note.data.title} — ${note.data.status}`}
+            style={`--x: ${wide.points[index].x}%; --y: ${wide.points[index].y}%; --mobile-x: ${narrow.points[index].x}%; --mobile-y: ${narrow.points[index].y}%; --delay: ${index * -0.7}s;`}>
+            <span class:list={["star", note.data.status]} aria-hidden="true"></span>
+            <span class="star-label">{note.data.title}</span>
+          </a>
+        ))}
+      </div>
+
+      <div class="preview">
+        <div data-intro>
+          <p class="eyebrow">Follow your curiosity</p>
+          <p>{notes.length} notes · {edges.length} connections</p>
+          <p class="preview-description">Explore a star to see what’s growing there. Choose a topic to trace its connections across the garden.</p>
+        </div>
+        {notes.map((note, index) => (
+          <article data-preview={index} hidden>
+            <NoteStatus status={note.data.status} />
+            <h3><a href={`/notes/${note.slug}/`}>{note.data.title} <span aria-hidden="true">↗</span></a></h3>
+            <p class="preview-description">{note.data.description}</p>
+            <p class="preview-tags">{note.data.tags.map((tag) => `#${tag}`).join(" · ")}</p>
+          </article>
+        ))}
+      </div>
+      <ul class="legend" aria-label="Star growth stages">
+        <li><span class="star seedling" aria-hidden="true"></span>Seedling</li>
+        <li><span class="star growing" aria-hidden="true"></span>Growing</li>
+        <li><span class="star evergreen" aria-hidden="true"></span>Evergreen</li>
+      </ul>
+    </div>
+  </section>
+)}
+
+<style>
+  .constellation { margin: 3rem 0; }
+  .constellation-header h2 { margin: 0.4rem 0; }
+  .constellation-header p { margin: 0.5rem 0; }
+  .eyebrow {
+    font: 0.75rem "Roboto", sans-serif;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .map-shell {
+    margin-top: 1.5rem;
+    border: 1px solid var(--border-color);
+    border-radius: 1rem;
+    overflow: hidden;
+    background: var(--bg-primary);
+  }
+  .topics { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 1.25rem 1.25rem 0; }
+  [hidden] { display: none !important; }
+  .topics button {
+    min-height: 36px;
+    padding: 0.35rem 0.75rem;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font: 0.8rem "Roboto", sans-serif;
+    cursor: pointer;
+  }
+  .topics button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  .topics button:hover { border-color: var(--accent); }
+  .map-hint { padding: 0 1.25rem; font-size: 0.75rem; color: var(--text-secondary); }
+  .sky {
+    position: relative;
+    height: var(--wide-height);
+    background-image: radial-gradient(circle, rgba(var(--gray), 0.25) 1px, transparent 1px),
+      radial-gradient(ellipse at center, rgba(var(--gray), 0.09), transparent 70%);
+    background-size: 27px 27px, 100% 100%;
+  }
+  .connections { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .connections.narrow { display: none; }
+  line { stroke: var(--accent); stroke-width: 1; opacity: 0.22; transition: opacity 0.2s ease; }
+  line[data-highlighted="true"] { opacity: 0.8; stroke-width: 1.5; }
+  line[data-muted="true"] { opacity: 0.05; }
+  .star-link {
+    position: absolute;
+    left: var(--x);
+    top: var(--y);
+    transform: translate(-50%, -22px);
+    width: 28%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    color: var(--text-primary);
+    text-align: center;
+    text-decoration: none;
+    border-radius: 0.5rem;
+    transition: opacity 0.2s ease;
+  }
+  .star {
+    display: inline-block;
+    box-sizing: border-box;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    background: var(--bg-primary);
+    flex-shrink: 0;
+  }
+  .star-link > .star { margin: 16px 0; }
+  .star.growing { background: var(--accent); box-shadow: 0 0 0 4px var(--bg-primary), 0 0 0 5px var(--accent); }
+  .star.evergreen { background: var(--accent); box-shadow: 0 0 12px 4px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .star-link .evergreen { animation: starlight 5s ease-in-out infinite; animation-delay: var(--delay); }
+  .star-label {
+    font: 0.8rem/1.4 "Roboto", sans-serif;
+    padding: 0.2rem 0.35rem;
+    background: var(--bg-primary);
+    border-radius: 0.3rem;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .star-link[data-muted="true"] { opacity: 0.35; }
+  .star-link:hover, .star-link:focus-visible, .star-link[data-active="true"] { opacity: 1; color: var(--accent); }
+  .star-link[data-active="true"] .star { outline: 1px solid var(--accent); outline-offset: 8px; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .preview { padding: 1.25rem; border-top: 1px solid var(--border-color); min-height: 175px; background: var(--bg-secondary); }
+  .preview h3 { font-size: 1.15rem; margin: 0.75rem 0 0.5rem; }
+  .preview h3 a { text-decoration: none; }
+  .preview p { margin: 0.5rem 0; }
+  .preview-description { font-size: 0.85rem; }
+  .preview-tags { font: 0.75rem/1.6 "Roboto", sans-serif; color: var(--accent); }
+  .legend { display: flex; flex-wrap: wrap; gap: 1.25rem; list-style: none; padding: 1rem 1.25rem; margin: 0; }
+  .legend li { display: flex; align-items: center; gap: 0.65rem; font: 0.75rem "Roboto", sans-serif; }
+  @keyframes starlight { 50% { box-shadow: 0 0 18px 6px color-mix(in srgb, var(--accent) 45%, transparent); } }
+  @media (max-width: 540px) {
+    .sky { height: var(--narrow-height); }
+    .connections.wide { display: none; }
+    .connections.narrow { display: block; }
+    .star-link { left: var(--mobile-x); top: var(--mobile-y); width: 40%; }
+    .topics { padding: 1rem 1rem 0; }
+    .topics button { min-height: 44px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .star-link .evergreen { animation: none; }
+    .star-link, line { transition: none; }
+  }
+</style>
+
+<script>
+  function initConstellations() {
+    document.querySelectorAll<HTMLElement>("[data-constellation]").forEach((root) => {
+      if (root.dataset.initialized) return;
+      root.dataset.initialized = "true";
+
+      const nodes = [...root.querySelectorAll<HTMLAnchorElement>("[data-node]")];
+      const lines = [...root.querySelectorAll<SVGLineElement>("line[data-source]")];
+      const buttons = [...root.querySelectorAll<HTMLButtonElement>("[data-topic]")];
+      const previews = [...root.querySelectorAll<HTMLElement>("[data-preview]")];
+      const intro = root.querySelector<HTMLElement>("[data-intro]")!;
+      const announcement = root.querySelector<HTMLElement>("[data-announcement]")!;
+      const nodeTags = nodes.map((node) => JSON.parse(node.dataset.tags!) as string[]);
+      const lineTags = lines.map((line) => JSON.parse(line.dataset.tags!) as string[]);
+      let topic = "";
+      let active: number | null = null;
+
+      function render() {
+        const related = new Set<number>();
+        if (active !== null) {
+          related.add(active);
+          lines.forEach((line) => {
+            const source = Number(line.dataset.source);
+            const target = Number(line.dataset.target);
+            if (source === active) related.add(target);
+            if (target === active) related.add(source);
+          });
+        }
+        nodes.forEach((node, index) => {
+          const matches = (!topic || nodeTags[index].includes(topic)) && (active === null || related.has(index));
+          node.dataset.muted = String(!matches);
+          node.dataset.active = String(index === active);
+        });
+        lines.forEach((line, index) => {
+          const matches = (!topic || lineTags[index].includes(topic)) &&
+            (active === null || Number(line.dataset.source) === active || Number(line.dataset.target) === active);
+          line.dataset.muted = String(!matches);
+          line.dataset.highlighted = String(matches && (active !== null || Boolean(topic)));
+        });
+        intro.hidden = active !== null;
+        previews.forEach((preview, index) => { preview.hidden = index !== active; });
+      }
+
+      nodes.forEach((node, index) => {
+        const explore = () => { active = index; render(); };
+        node.addEventListener("pointerenter", (event) => {
+          if (event.pointerType !== "touch") explore();
+        });
+        node.addEventListener("focus", explore);
+      });
+      buttons.forEach((button) => {
+        button.addEventListener("click", () => {
+          topic = button.dataset.topic!;
+          active = null;
+          buttons.forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
+          const count = nodeTags.filter((tags) => !topic || tags.includes(topic)).length;
+          announcement.textContent = topic ? `${count} notes highlighted for ${topic}.` : `All ${count} notes highlighted.`;
+          render();
+        });
+      });
+      root.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") { active = null; render(); }
+      });
+      root.querySelector<HTMLElement>(".topics")!.hidden = false;
+    });
+  }
+
+  initConstellations();
+  document.addEventListener("astro:after-swap", initConstellations);
+  document.addEventListener("astro:page-load", initConstellations);
+</script>
