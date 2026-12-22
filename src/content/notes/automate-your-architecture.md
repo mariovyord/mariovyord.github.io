@@ -2,6 +2,7 @@
 title: "Automating Frontend Architecture When Coding with AI"
 description: "Why architectural rules need to be enforced by tools, not docs, once AI writes a big part of your code."
 pubDate: "December 22 2026"
+heroImage: "/images/automate-your-architecture.jpg"
 tags: ["architecture", "frontend", "ai", "typescript"]
 status: "seedling"
 ---
