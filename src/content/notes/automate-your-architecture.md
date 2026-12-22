@@ -6,7 +6,7 @@ tags: ["architecture", "frontend", "ai", "typescript"]
 status: "seedling"
 ---
 
-AI coding agents are great at shipping features and terrible at respecting boundaries. Ask one to "show the customer's bookings on the holidays page" and it will happily reach straight into `customers/data/customers.mapper.ts`, because that's the shortest path to working code.
+AI coding agents are great at shipping features and terrible at respecting boundaries. Ask one to "show the customer's bookings on the holidays page" and it will happily reach straight into `customers/state/customers.mapper.ts`, because that's the shortest path to working code.
 
 The diff looks fine and passes review. But a few hundred of those later, your nicely sliced domains turn into a big ball of mud. That's **architectural rot**. It has always happened, but AI speeds it up: the volume of code goes up while the attention per line goes down.
 
@@ -29,13 +29,13 @@ The fix is old advice that matters more now: **if an architectural rule matters,
 Most frontend rot comes down to a few rules, all of which tools can check:
 
 1. **Encapsulation.** Modules expose a public API (usually an `index.ts`); everything else is private. No deep imports into another module's internals.
-2. **Dependency direction.** Features can use UI and data-access code, not the other way around. `shared` depends on nothing app-specific.
+2. **Dependency direction.** Components get their data from stores, and only stores talk to the backend. `shared` depends on nothing app-specific.
 3. **Domain isolation.** `holidays` doesn't import from `customers` directly; it goes through an agreed API or shared code.
 4. **No cycles.** Circular dependencies are an early sign of tangled modules.
 
 ## An Example Structure
 
-Rules need a structure to protect. A layout that works well for most frontend apps:
+Rules need a structure to protect. A layout that works well for most frontend apps, especially ones built on a design system:
 
 ```
 src/app/
@@ -43,30 +43,34 @@ src/app/
 ├── shell/          # app frame: layout, routing, global single-instance services (auth, error handling)
 │   ├── layout/
 │   └── auth/
-├── shared/         # reusable, stateless building blocks: UI kit, utils, helpers
+├── shared/         # reusable, stateless building blocks: design system, utils, helpers
 │   ├── ui/
 │   └── util/
 ├── holidays/       # a domain (business area)
-│   ├── feature/    # pages and smart components
-│   ├── ui/         # presentational components
-│   ├── data/       # stores: call the generated API, hold the state
-│   │   ├── index.ts          # public API: only what's exported here is visible outside
+│   ├── index.ts              # public API: what the shell needs, like routes
+│   ├── state/                # stores: call the generated API, hold the state
+│   │   ├── index.ts          # exports the store and the types components need
 │   │   ├── holidays.store.ts
-│   │   └── holidays.mapper.ts  # not exported, so private to this module
-│   └── model/      # types and domain logic
-└── customers/      # another domain, same inner structure
+│   │   └── holidays.mapper.ts  # not exported, so private
+│   ├── holiday-list/         # a view
+│   │   ├── holiday-list.ts
+│   │   └── holiday-filters/  # child component, only used by this view
+│   └── holiday-details/
+└── customers/      # another domain, same idea
 ```
 
-Every module folder has an `index.ts` that acts as its public API. Anything not exported from it is off-limits to the rest of the app, which is exactly the shortcut from the intro.
+Components stay flat and close to the view that uses them. The only extra folder is `state/`, and it's there for a reason: it gives the rules something to grab onto.
+
+Every module has an `index.ts` that acts as its public API. Anything not exported from it is off-limits to the rest of the app, which is exactly the shortcut from the intro. (Only module roots get one: an `index.ts` in a component folder would turn it into a module of its own.)
 
 The rules that make it work:
 
 - **`shell`** puts the app together: layout, routing, and global services that exist once per app. It can use domains and `shared`, and domains can use its services.
 - **`shared`** is the bottom layer: reusable utils and components with no app-wide state. It knows nothing about the rest of the app, not even `shell`.
-- **`api`** is generated code. Only `data` (for the services), `model` (for the types), and `shell` may use it, so components never call the backend directly.
-- **Inside a domain:** `feature` → `ui` / `data` → `model`. Never the other way around, and never sideways into another domain.
+- **`api`** is generated code. Inside a domain, only `state` may use it, so components never call the backend directly.
+- **Inside a domain:** components → `state` → `api`. Components get both data and types from `state/index.ts`, which re-exports whatever models they need. Nothing reaches sideways into another domain.
 
-So how does the holidays page show customer bookings? Usually the router in `shell` composes domains: each route lazy-loads a domain's feature, and a page can combine features from several domains. If two domains really need to share something, that's a signal to move it into `shared` or to give one domain a small, explicit public API. Either way, it's a deliberate decision instead of a sneaky import.
+So how does the holidays page show customer bookings? Usually the router in `shell` composes domains: each route lazy-loads a domain's view, and a page can combine views from several domains. If two domains really need to share something, that's a signal to move it into `shared` or to give one domain a small, explicit public API. Either way, it's a deliberate decision instead of a sneaky import.
 
 The exact names don't matter much. What matters is that the rules are written down somewhere a tool can check them.
 
@@ -93,23 +97,22 @@ export const config: SheriffConfig = {
     "src/app/api/<generated>": "api", // generators often create subfolders
     "src/app/shell/<lib>": "shell",
     "src/app/shared/<lib>": "shared",
-    "src/app/<domain>/<type>": ["domain:<domain>", "type:<type>"],
+    "src/app/<domain>/state": ["domain:<domain>", "type:state"],
+    "src/app/<domain>": ["domain:<domain>", "type:view"],
   },
   depRules: {
-    root: ["shell", "type:feature", "shared", "api"], // main.ts, app.routes.ts, app.config.ts
+    root: ["shell", "shared", "api", "type:view"], // main.ts, app.routes.ts, app.config.ts
     api: "api",
-    shell: ["shell", "type:feature", "shared", "api"],
-    "domain:*": [sameTag, "shell", "shared", "api"],
-    "type:feature": ["type:ui", "type:data", "type:model", "shell", "shared"],
-    "type:ui": ["type:model", "shared"],
-    "type:data": ["type:model", "shell", "shared", "api"],
-    "type:model": ["shared", "api"],
+    shell: ["shell", "shared", "api", "type:view"],
     shared: "shared",
+    "domain:*": [sameTag, "shell", "shared", "api"],
+    "type:view": ["type:state", "shell", "shared"], // components: no API
+    "type:state": ["shell", "shared", "api"], // stores: API allowed
   },
 };
 ```
 
-That's your whole architecture in about twenty-five lines. The agent tries a shortcut, gets a lint error, and has to find the proper way in or ask you.
+That's your whole architecture in about twenty lines. The agent tries a shortcut, gets a lint error, and has to find the proper way in or ask you.
 
 Sheriff doesn't check for circular dependencies, so pair it with dependency-cruiser or the `import/no-cycle` ESLint rule to cover that one too.
 
@@ -122,7 +125,7 @@ The biggest example is API code. Left alone, an agent will guess endpoint paths 
 The generated code goes into the `api/` module, and the dependency rules keep data flowing one way:
 
 ```
-api (generated services) → data (stores) → feature (pages) → ui (inputs)
+api (generated services) → state (stores) → components
 ```
 
 Strict TypeScript, a formatter, and tests the agent runs itself all follow the same logic: the less the agent decides freely, the fewer ways it can go wrong.
