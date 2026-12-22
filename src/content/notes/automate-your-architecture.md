@@ -63,7 +63,7 @@ The rules that make it work:
 
 - **`shell`** puts the app together: layout, routing, and global services that exist once per app. It can use domains and `shared`, and domains can use its services.
 - **`shared`** is the bottom layer: reusable utils and components with no app-wide state. It knows nothing about the rest of the app, not even `shell`.
-- **`api`** is generated code. Only `data`, `model`, and `shell` may use it, so components never call the backend directly.
+- **`api`** is generated code. Only `data` (for the services), `model` (for the types), and `shell` may use it, so components never call the backend directly.
 - **Inside a domain:** `feature` → `ui` / `data` → `model`. Never the other way around, and never sideways into another domain.
 
 So how does the holidays page show customer bookings? Usually the router in `shell` composes domains: each route lazy-loads a domain's feature, and a page can combine features from several domains. If two domains really need to share something, that's a signal to move it into `shared` or to give one domain a small, explicit public API. Either way, it's a deliberate decision instead of a sneaky import.
@@ -86,6 +86,7 @@ Here's the structure above expressed as Sheriff rules:
 import { sameTag, SheriffConfig } from "@sheriff-arch/sheriff-core";
 
 export const config: SheriffConfig = {
+  entryFile: "src/main.ts",
   modules: {
     // first matching pattern wins, so specific ones go first
     "src/app/api": "api",
@@ -95,7 +96,7 @@ export const config: SheriffConfig = {
     "src/app/<domain>/<type>": ["domain:<domain>", "type:<type>"],
   },
   depRules: {
-    root: ["shell", "shared"],
+    root: ["shell", "type:feature", "shared", "api"], // main.ts, app.routes.ts, app.config.ts
     api: "api",
     shell: ["shell", "type:feature", "shared", "api"],
     "domain:*": [sameTag, "shell", "shared", "api"],
@@ -109,6 +110,8 @@ export const config: SheriffConfig = {
 ```
 
 That's your whole architecture in about twenty-five lines. The agent tries a shortcut, gets a lint error, and has to find the proper way in or ask you.
+
+Sheriff doesn't check for circular dependencies, so pair it with dependency-cruiser or the `import/no-cycle` ESLint rule to cover that one too.
 
 ## Beyond Imports: Generate, Don't Write
 
@@ -135,7 +138,7 @@ Strict TypeScript, a formatter, and tests the agent runs itself all follow the s
 
 Architecture that only lives in people's heads or in a document slowly erodes. That was true before AI, it just happens faster now.
 
-The good news is that the fix is cheap. A small config file, a lint step, and generated code where you can turn your architecture from a set of good intentions into something the build actually checks, for humans and agents alike.
+The good news is that the fix is cheap. A small config file, a lint step, and generating code wherever possible are enough to turn your architecture from a set of good intentions into something the build actually checks, for humans and agents alike.
 
 ## Further Reading
 
